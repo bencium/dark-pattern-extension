@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>UX Dark Pattern Detector</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="header">
+        <div>
+          <p class="eyebrow">Current page</p>
+          <h1>UX dark pattern check</h1>
+        </div>
+        <span id="severityBadge" class="severity severity-none">No scan</span>
+      </header>
+
+      <section id="status" class="status" aria-live="polite">Loading current tab...</section>
+
+      <details class="disclaimer">
+        <summary>Disclaimer</summary>
+        <p>
+          This automated review is for general informational and UX best-practice purposes only. It is not legal, financial, or professional advice and does not determine whether any law, regulation, contract, or platform policy has been violated. Results may be incomplete or incorrect. To the fullest extent permitted by law, the author accepts no responsibility for decisions, losses, or disputes arising from use of this analysis. For concerns about a site, contact the relevant site owner or seek advice from a qualified professional.
+        </p>
+      </details>
+
+      <section id="controls" class="controls">
+        <button id="rescanButton" type="button">Rescan</button>
+        <button id="pauseButton" type="button">Pause on this site</button>
+        <button id="clearButton" type="button">Clear</button>
+      </section>
+
+      <section id="findings" class="findings"></section>
+
+      <p class="privacy">
+        Analysis stays on this device. This extension does not save page history or read typed input values.
+      </p>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
