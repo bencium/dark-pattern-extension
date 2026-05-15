@@ -11,6 +11,18 @@
       return severityRank[finding.severity] > severityRank[highest] ? finding.severity : highest;
     }, "low");
   }
+  function severityLabel(severity) {
+    if (!severity) {
+      return "No scan";
+    }
+    if (severity === "medium") {
+      return "Medium";
+    }
+    if (severity === "high") {
+      return "High";
+    }
+    return "Low";
+  }
 
   // src/analyzer/rules.ts
   var MAX_FINDINGS_PER_CATEGORY = 4;
@@ -462,6 +474,354 @@
     return value.replace(/\s+/g, " ").trim();
   }
 
+  // src/content/highlighter.ts
+  var MAX_PAGE_HIGHLIGHTS = 12;
+  var ROOT_ID = "__ux-dark-pattern-highlights";
+  var categoryLabels = {
+    urgency: "Urgency",
+    scarcity: "Scarcity",
+    preselection: "Preselection",
+    "sneaking-costs": "Sneaking costs",
+    obstruction: "Obstruction",
+    "forced-continuity": "Forced continuity",
+    confirmshaming: "Confirmshaming",
+    misdirection: "Misdirection"
+  };
+  function selectHighlightableFindings(findings, limit = MAX_PAGE_HIGHLIGHTS) {
+    return findings.filter((finding) => Boolean(finding.selector?.trim())).slice(0, limit);
+  }
+  function createPageHighlighter(documentRef = document) {
+    let latestResult;
+    let hidden = false;
+    let rootHost;
+    let shadowRoot;
+    let renderFrame;
+    function updateResult(result) {
+      latestResult = result;
+      if (hidden) {
+        clearRenderedHighlights();
+        return;
+      }
+      render();
+    }
+    function clear() {
+      latestResult = void 0;
+      hidden = false;
+      clearRenderedHighlights();
+    }
+    function hide() {
+      hidden = true;
+      clearRenderedHighlights();
+      return getState();
+    }
+    function show() {
+      hidden = false;
+      render();
+      return getState();
+    }
+    function scrollToSelector(selector) {
+      const target = elementForSelector(selector);
+      if (!target) {
+        return false;
+      }
+      target.scrollIntoView({
+        behavior: prefersReducedMotion() ? "auto" : "smooth",
+        block: "center",
+        inline: "nearest"
+      });
+      if (!hidden) {
+        scheduleRender();
+      }
+      window.setTimeout(() => {
+        flashTarget(target);
+      }, prefersReducedMotion() ? 0 : 350);
+      return true;
+    }
+    function getState() {
+      const highlightableCount = latestResult ? countVisibleHighlightTargets(latestResult.findings) : 0;
+      return {
+        available: highlightableCount > 0,
+        visible: Boolean(!hidden && shadowRoot && shadowRoot.querySelector("[data-highlight-item]")),
+        hidden,
+        highlightableCount
+      };
+    }
+    function scheduleRender() {
+      if (renderFrame !== void 0) {
+        return;
+      }
+      renderFrame = window.requestAnimationFrame(() => {
+        renderFrame = void 0;
+        render();
+      });
+    }
+    function render() {
+      if (!latestResult || hidden) {
+        clearRenderedHighlights();
+        return;
+      }
+      const highlightTargets = resolveHighlightTargets(latestResult.findings);
+      if (highlightTargets.length === 0) {
+        clearRenderedHighlights();
+        return;
+      }
+      const overlayRoot = ensureOverlayRoot();
+      const fragment = documentRef.createDocumentFragment();
+      for (const { finding, target } of highlightTargets) {
+        const exactRect = rectFor(target);
+        if (!exactRect) {
+          continue;
+        }
+        const contextElement = nearestContextElement(target);
+        const contextRect = contextElement && contextElement !== target ? rectFor(contextElement) : void 0;
+        if (contextRect) {
+          fragment.append(createBox(contextRect, "context", finding.severity));
+        }
+        fragment.append(createBox(exactRect, "exact", finding.severity), createLabel(exactRect, finding));
+      }
+      overlayRoot.replaceChildren(fragment);
+    }
+    function ensureOverlayRoot() {
+      if (shadowRoot) {
+        const existingRoot = shadowRoot.querySelector(".uxdp-overlay");
+        if (existingRoot) {
+          return existingRoot;
+        }
+      }
+      rootHost = documentRef.querySelector(`[data-ux-dark-pattern-root="true"]`) ?? documentRef.createElement("div");
+      rootHost.id = ROOT_ID;
+      rootHost.dataset.uxDarkPatternRoot = "true";
+      rootHost.style.position = "fixed";
+      rootHost.style.inset = "0";
+      rootHost.style.zIndex = "2147483647";
+      rootHost.style.pointerEvents = "none";
+      if (!rootHost.parentElement) {
+        documentRef.documentElement.append(rootHost);
+      }
+      shadowRoot = rootHost.shadowRoot ?? rootHost.attachShadow({ mode: "open" });
+      shadowRoot.replaceChildren(createStyleElement(), createOverlayElement());
+      window.addEventListener("scroll", scheduleRender, true);
+      window.addEventListener("resize", scheduleRender);
+      return shadowRoot.querySelector(".uxdp-overlay");
+    }
+    function clearRenderedHighlights() {
+      if (renderFrame !== void 0) {
+        window.cancelAnimationFrame(renderFrame);
+        renderFrame = void 0;
+      }
+      shadowRoot?.querySelector(".uxdp-overlay")?.replaceChildren();
+    }
+    function elementForSelector(selector) {
+      try {
+        const element = documentRef.querySelector(selector);
+        return element && isVisibleElement(element) ? element : void 0;
+      } catch {
+        return void 0;
+      }
+    }
+    function countVisibleHighlightTargets(findings) {
+      return resolveHighlightTargets(findings).length;
+    }
+    function resolveHighlightTargets(findings) {
+      const targets = [];
+      for (const finding of selectHighlightableFindings(findings, findings.length)) {
+        const target = elementForSelector(finding.selector);
+        if (target) {
+          targets.push({ finding, target });
+        }
+        if (targets.length >= MAX_PAGE_HIGHLIGHTS) {
+          break;
+        }
+      }
+      return targets;
+    }
+    function flashTarget(target) {
+      const rect = rectFor(target);
+      if (!rect) {
+        return;
+      }
+      const overlayRoot = ensureOverlayRoot();
+      const focusBox = createFocusBox(rect);
+      overlayRoot.querySelectorAll("[data-focus-item]").forEach((item) => item.remove());
+      overlayRoot.append(focusBox);
+      window.setTimeout(() => {
+        focusBox.style.opacity = "0";
+        window.setTimeout(() => {
+          focusBox.remove();
+        }, 280);
+      }, 1200);
+    }
+    return {
+      updateResult,
+      clear,
+      hide,
+      show,
+      scrollToSelector,
+      getState
+    };
+  }
+  function prefersReducedMotion() {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  function createStyleElement() {
+    const style = document.createElement("style");
+    style.textContent = `
+    :host {
+      all: initial;
+      color-scheme: light;
+      pointer-events: none;
+    }
+
+    .uxdp-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2147483647;
+      pointer-events: none;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    .uxdp-box {
+      position: fixed;
+      border-radius: 7px;
+      pointer-events: none;
+      box-sizing: border-box;
+    }
+
+    .uxdp-box-exact {
+      border: 3px solid var(--uxdp-color);
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.86), 0 8px 24px rgba(24, 32, 47, 0.2);
+    }
+
+    .uxdp-box-context {
+      border: 2px solid var(--uxdp-soft-color);
+      background: var(--uxdp-fill-color);
+    }
+
+    .uxdp-box-focus {
+      border: 4px solid #18202f;
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 10px 30px rgba(24, 32, 47, 0.26);
+      opacity: 1;
+      transition: opacity 260ms ease;
+    }
+
+    .uxdp-label {
+      position: fixed;
+      max-width: 220px;
+      border: 1px solid rgba(24, 32, 47, 0.22);
+      border-radius: 6px;
+      padding: 4px 7px;
+      background: #ffffff;
+      color: #18202f;
+      box-shadow: 0 8px 18px rgba(24, 32, 47, 0.2);
+      font-size: 12px;
+      font-weight: 800;
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+      box-sizing: border-box;
+    }
+  `;
+    return style;
+  }
+  function createOverlayElement() {
+    const overlay = document.createElement("div");
+    overlay.className = "uxdp-overlay";
+    return overlay;
+  }
+  function createBox(rect, kind, severity) {
+    const box = document.createElement("div");
+    box.className = `uxdp-box uxdp-box-${kind}`;
+    box.dataset.highlightItem = "true";
+    applySeverityColors(box, severity);
+    setRectStyles(box, expandedRect(rect, kind === "exact" ? 3 : 7));
+    return box;
+  }
+  function createFocusBox(rect) {
+    const box = document.createElement("div");
+    box.className = "uxdp-box uxdp-box-focus";
+    box.dataset.focusItem = "true";
+    setRectStyles(box, expandedRect(rect, 6));
+    return box;
+  }
+  function createLabel(rect, finding) {
+    const label = document.createElement("div");
+    label.className = "uxdp-label";
+    label.dataset.highlightItem = "true";
+    label.textContent = `${categoryLabels[finding.category]} ${severityLabel(finding.severity)}`;
+    applySeverityColors(label, finding.severity);
+    const labelTop = rect.top >= 30 ? rect.top - 28 : rect.bottom + 6;
+    const labelLeft = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - 232));
+    label.style.left = `${Math.round(labelLeft)}px`;
+    label.style.top = `${Math.round(Math.max(8, labelTop))}px`;
+    return label;
+  }
+  function applySeverityColors(element, severity) {
+    const color = severity === "high" ? "#b4332a" : severity === "medium" ? "#9a6a00" : "#2e7d59";
+    const softColor = severity === "high" ? "rgba(180, 51, 42, 0.38)" : severity === "medium" ? "rgba(154, 106, 0, 0.34)" : "rgba(46, 125, 89, 0.34)";
+    const fillColor = severity === "high" ? "rgba(180, 51, 42, 0.08)" : severity === "medium" ? "rgba(154, 106, 0, 0.08)" : "rgba(46, 125, 89, 0.08)";
+    element.style.setProperty("--uxdp-color", color);
+    element.style.setProperty("--uxdp-soft-color", softColor);
+    element.style.setProperty("--uxdp-fill-color", fillColor);
+  }
+  function setRectStyles(element, rect) {
+    element.style.left = `${Math.round(rect.left)}px`;
+    element.style.top = `${Math.round(rect.top)}px`;
+    element.style.width = `${Math.round(rect.width)}px`;
+    element.style.height = `${Math.round(rect.height)}px`;
+  }
+  function expandedRect(rect, amount) {
+    const left = Math.max(0, rect.left - amount);
+    const top = Math.max(0, rect.top - amount);
+    const right = Math.min(window.innerWidth, rect.right + amount);
+    const bottom = Math.min(window.innerHeight, rect.bottom + amount);
+    return new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
+  }
+  function rectFor(element) {
+    const rects = Array.from(element.getClientRects()).filter((rect) => rect.width > 0 && rect.height > 0);
+    if (rects.length === 0) {
+      return void 0;
+    }
+    const left = Math.min(...rects.map((rect) => rect.left));
+    const top = Math.min(...rects.map((rect) => rect.top));
+    const right = Math.max(...rects.map((rect) => rect.right));
+    const bottom = Math.max(...rects.map((rect) => rect.bottom));
+    return new DOMRect(left, top, right - left, bottom - top);
+  }
+  function nearestContextElement(target) {
+    let current = target.parentElement;
+    let fallback;
+    let depth = 0;
+    while (current && current !== document.body && current !== document.documentElement && depth < 8) {
+      if (isVisibleElement(current)) {
+        fallback ??= current;
+        if (isMeaningfulContext(current)) {
+          return current;
+        }
+      }
+      current = current.parentElement;
+      depth += 1;
+    }
+    return fallback;
+  }
+  function isMeaningfulContext(element) {
+    const tagName = element.tagName.toLowerCase();
+    const role = element.getAttribute("role") ?? "";
+    const markerText = `${element.id} ${element.className}`.toLowerCase();
+    return ["article", "aside", "dialog", "fieldset", "form", "li", "section", "td", "tr"].includes(tagName) || ["dialog", "group", "listitem", "radiogroup", "region"].includes(role) || /\b(card|cart|checkout|drawer|item|modal|offer|option|panel|plan|price|product|row|summary|tile)\b/.test(markerText);
+  }
+  function isVisibleElement(element) {
+    const style = window.getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0" && rect.width > 0 && rect.height > 0;
+  }
+
+  // src/content/urlState.ts
+  function hasUrlChanged(previousUrl, nextUrl) {
+    return previousUrl !== nextUrl;
+  }
+
   // src/content/content.ts
   var RESCAN_DEBOUNCE_MS = 900;
   var runtimeState = getRuntimeState();
@@ -472,15 +832,57 @@
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     const extensionMessage = message;
     if (extensionMessage.type === "RESCAN_TAB") {
-      void runScan();
+      detectUrlChange();
+      if (!runtimeState.enabled) {
+        sendResponse({ ok: false, error: "Extension is off." });
+        return false;
+      }
+      runtimeState.scanArmed = true;
+      void runScan().then(() => {
+        sendResponse({ ok: true });
+      });
+      return true;
+    }
+    if (extensionMessage.type === "GET_PAGE_HIGHLIGHT_STATE") {
+      sendResponse({ ok: true, highlightState: runtimeState.highlighter.getState() });
+      return false;
+    }
+    if (extensionMessage.type === "HIDE_PAGE_HIGHLIGHTS") {
+      sendResponse({ ok: true, highlightState: runtimeState.highlighter.hide() });
+      return false;
+    }
+    if (extensionMessage.type === "SHOW_PAGE_HIGHLIGHTS") {
+      sendResponse({ ok: true, highlightState: runtimeState.highlighter.show() });
+      return false;
+    }
+    if (extensionMessage.type === "SCROLL_TO_FINDING") {
+      const scrolled = runtimeState.highlighter.scrollToSelector(extensionMessage.selector);
+      sendResponse(scrolled ? { ok: true } : { ok: false, error: "Finding is no longer visible on this page." });
+      return false;
+    }
+    if (extensionMessage.type === "CLEAR_TAB_RESULT") {
+      runtimeState.highlighter.clear();
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (extensionMessage.type === "EXTENSION_ENABLED_CHANGED") {
+      runtimeState.enabled = extensionMessage.enabled;
+      runtimeState.scanArmed = false;
+      runtimeState.highlighter.clear();
+      window.clearTimeout(runtimeState.scanTimer);
+      if (runtimeState.enabled && !runtimeState.paused) {
+        observeChanges();
+      }
       sendResponse({ ok: true });
       return false;
     }
     if (extensionMessage.type === "PAUSE_CHANGED") {
       runtimeState.paused = extensionMessage.paused;
+      if (runtimeState.paused) {
+        runtimeState.highlighter.clear();
+      }
       if (!runtimeState.paused) {
         observeChanges();
-        queueScan();
       }
       sendResponse({ ok: true });
       return false;
@@ -488,9 +890,11 @@
     return false;
   });
   async function initialize() {
-    runtimeState.paused = await getPausedState();
-    if (!runtimeState.paused) {
-      queueScan();
+    const siteState = await getSiteState();
+    runtimeState.enabled = siteState.enabled;
+    runtimeState.paused = siteState.paused;
+    installUrlChangeListeners();
+    if (runtimeState.enabled && !runtimeState.paused) {
       observeChanges();
     }
   }
@@ -499,7 +903,8 @@
       return;
     }
     const observer = new MutationObserver(() => {
-      if (!runtimeState.paused) {
+      detectUrlChange();
+      if (runtimeState.enabled && !runtimeState.paused && runtimeState.scanArmed) {
         queueScan();
       }
     });
@@ -512,7 +917,7 @@
     runtimeState.observer = observer;
   }
   function queueScan() {
-    if (runtimeState.invalidated) {
+    if (runtimeState.invalidated || !runtimeState.enabled || !runtimeState.scanArmed) {
       return;
     }
     window.clearTimeout(runtimeState.scanTimer);
@@ -521,21 +926,29 @@
     }, RESCAN_DEBOUNCE_MS);
   }
   async function runScan() {
-    if (runtimeState.invalidated || runtimeState.paused || !document.body) {
+    if (runtimeState.invalidated || !runtimeState.enabled || runtimeState.paused || !document.body) {
+      return;
+    }
+    detectUrlChange();
+    if (!runtimeState.scanArmed) {
       return;
     }
     const result = analyzePage(collectPageSnapshot(document));
     const response = await sendMessage({ type: "SCAN_RESULT", result });
     if (!response.ok && isExtensionContextInvalidated(response.error)) {
       deactivateInvalidContext();
+      return;
+    }
+    if (response.ok) {
+      runtimeState.highlighter.updateResult(result);
     }
   }
-  async function getPausedState() {
+  async function getSiteState() {
     const response = await sendMessage({ type: "GET_SITE_STATE" });
     if (!response.ok && isExtensionContextInvalidated(response.error)) {
       deactivateInvalidContext();
     }
-    return response.ok && "paused" in response ? response.paused : false;
+    return response.ok && "paused" in response ? { enabled: response.enabled, paused: response.paused } : { enabled: true, paused: false };
   }
   function sendMessage(message) {
     return new Promise((resolve) => {
@@ -555,9 +968,43 @@
   }
   function deactivateInvalidContext() {
     runtimeState.invalidated = true;
+    runtimeState.enabled = false;
     runtimeState.paused = true;
+    runtimeState.scanArmed = false;
     window.clearTimeout(runtimeState.scanTimer);
+    runtimeState.highlighter.clear();
     runtimeState.observer?.disconnect();
+  }
+  function installUrlChangeListeners() {
+    if (runtimeState.urlListenersInstalled) {
+      return;
+    }
+    runtimeState.urlListenersInstalled = true;
+    const originalPushState = history.pushState.bind(history);
+    const originalReplaceState = history.replaceState.bind(history);
+    history.pushState = (...args) => {
+      const result = originalPushState(...args);
+      window.setTimeout(detectUrlChange, 0);
+      return result;
+    };
+    history.replaceState = (...args) => {
+      const result = originalReplaceState(...args);
+      window.setTimeout(detectUrlChange, 0);
+      return result;
+    };
+    window.addEventListener("popstate", detectUrlChange);
+    window.addEventListener("hashchange", detectUrlChange);
+  }
+  function detectUrlChange() {
+    const nextUrl = window.location.href;
+    if (!hasUrlChanged(runtimeState.currentUrl, nextUrl)) {
+      return;
+    }
+    runtimeState.currentUrl = nextUrl;
+    runtimeState.scanArmed = false;
+    window.clearTimeout(runtimeState.scanTimer);
+    runtimeState.highlighter.clear();
+    void sendMessage({ type: "PAGE_URL_CHANGED", url: nextUrl });
   }
   function isExtensionContextInvalidated(error) {
     return /extension context invalidated|context invalidated/i.test(error);
@@ -566,8 +1013,16 @@
     const globalWindow = window;
     globalWindow.__uxDarkPatternDetector ??= {
       initialized: false,
-      paused: false
+      enabled: true,
+      paused: false,
+      highlighter: createPageHighlighter(document),
+      currentUrl: window.location.href,
+      scanArmed: false
     };
+    globalWindow.__uxDarkPatternDetector.highlighter ??= createPageHighlighter(document);
+    globalWindow.__uxDarkPatternDetector.enabled ??= true;
+    globalWindow.__uxDarkPatternDetector.currentUrl ??= window.location.href;
+    globalWindow.__uxDarkPatternDetector.scanArmed ??= false;
     return globalWindow.__uxDarkPatternDetector;
   }
 })();

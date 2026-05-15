@@ -11,8 +11,11 @@ The extension analyzes the page the browser receives, including visible text, bu
 - Local source/DOM analysis for common dark-pattern signals.
 - Extension badge with `LOW`, `MED`, or `HIGH` risk state.
 - Popup analysis grouped by dark-pattern category.
-- Plain-English explanations, evidence snippets, confidence, and severity.
-- Debounced rescans for pages that change after checkout or product interactions.
+- Plain-English explanations, evidence snippets, signal strength, and severity.
+- Scan-on-popup-open behavior for the current page, plus manual rescan control.
+- Global on/off switch.
+- Debounced rescans after a page has been manually scanned and then changes during checkout or product interactions.
+- Automatic clearing of old findings and highlights when the current URL changes.
 - Per-site pause control.
 - Clear current result control.
 - Closed-by-default disclaimer dropdown.
@@ -42,10 +45,10 @@ This extension is designed to keep analysis on the device.
 - No raw page HTML storage.
 - No user-typed form values are read or stored.
 - Current-tab findings are stored only in `chrome.storage.session`.
-- Settings, such as paused sites, are stored in `chrome.storage.local`.
+- Settings, such as the global on/off switch and paused sites, are stored in `chrome.storage.local`.
 - Page content, URLs, screenshots, and findings are not sent to external services.
 
-The extension asks for broad `http://*/*` and `https://*/*` host access so it can analyze pages automatically and update the toolbar badge. It also uses the `scripting` permission to recover when a tab was already open before the unpacked extension was loaded.
+The extension asks for broad `http://*/*` and `https://*/*` host access so it can analyze the current page when you open the extension popup or rescan it, and update the toolbar badge. It also uses the `scripting` permission to recover when a tab was already open before the unpacked extension was loaded.
 
 ## Disclaimer
 

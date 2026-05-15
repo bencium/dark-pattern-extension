@@ -57,10 +57,19 @@ export type PageSnapshot = {
 
 export type PopupState = {
   host: string;
+  enabled: boolean;
   paused: boolean;
   result?: ScanResult;
 };
 
+export type PageHighlightState = {
+  available: boolean;
+  visible: boolean;
+  hidden: boolean;
+  highlightableCount: number;
+};
+
 export type SiteSettings = {
+  enabled: boolean;
   pausedHosts: string[];
 };

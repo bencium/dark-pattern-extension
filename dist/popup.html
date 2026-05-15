@@ -17,6 +17,15 @@
       </header>
 
       <section id="status" class="status" aria-live="polite">Loading current tab...</section>
+      <p id="severityMeaning" class="severity-meaning"></p>
+
+      <label class="power-row">
+        <span>
+          <strong>Extension</strong>
+          <small>Turn all scanning and page highlights on or off.</small>
+        </span>
+        <input id="enabledSwitch" type="checkbox" role="switch" checked>
+      </label>
 
       <details class="disclaimer">
         <summary>Disclaimer</summary>
@@ -27,6 +36,7 @@
 
       <section id="controls" class="controls">
         <button id="rescanButton" type="button">Rescan</button>
+        <button id="pageHighlightButton" type="button">Hide highlights</button>
         <button id="pauseButton" type="button">Pause on this site</button>
         <button id="clearButton" type="button">Clear</button>
       </section>

@@ -5,7 +5,7 @@ await rm(".tmp-tests", { recursive: true, force: true });
 await mkdir(".tmp-tests", { recursive: true });
 
 await esbuild.build({
-  entryPoints: ["tests/analyzer.test.ts"],
+  entryPoints: ["tests/analyzer.test.ts", "tests/highlighter.test.ts", "tests/presentation.test.ts"],
   bundle: true,
   platform: "node",
   format: "esm",
